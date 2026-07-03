@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fuel Router</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+    body { font-family: sans-serif; margin: 0; padding: 0; }
+    #controls { padding: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    #controls input { padding: 6px 8px; font-size: 14px; }
+    #controls button { padding: 6px 14px; font-size: 14px; }
+    #summary { padding: 0 12px 12px; font-size: 14px; }
+    #error { padding: 0 12px 12px; color: #b00020; font-size: 14px; }
+    #map { height: 80vh; width: 100%; }
+</style>
+</head>
+<body>
+
+<div id="controls">
+    <input id="start" type="text" placeholder="Start (e.g. New York, NY)" value="New York, NY">
+    <input id="finish" type="text" placeholder="Finish (e.g. Los Angeles, CA)" value="Los Angeles, CA">
+    <button id="submit">Get Route</button>
+</div>
+<div id="summary"></div>
+<div id="error"></div>
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    const map = L.map('map').setView([39.5, -98.35], 4);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
+    }).addTo(map);
+
+    let routeLayer = null;
+    let markerLayer = null;
+
+    document.getElementById('submit').addEventListener('click', async () => {
+        const start = document.getElementById('start').value.trim();
+        const finish = document.getElementById('finish').value.trim();
+        const errorEl = document.getElementById('error');
+        const summaryEl = document.getElementById('summary');
+        errorEl.textContent = '';
+        summaryEl.textContent = 'Loading...';
+
+        if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
+        if (markerLayer) { map.removeLayer(markerLayer); markerLayer = null; }
+
+        let response;
+        try {
+            response = await fetch('/api/route/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ start, finish }),
+            });
+        } catch (err) {
+            summaryEl.textContent = '';
+            errorEl.textContent = 'Network error: ' + err.message;
+            return;
+        }
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            summaryEl.textContent = '';
+            errorEl.textContent = data.error || JSON.stringify(data);
+            return;
+        }
+
+        summaryEl.textContent =
+            `Distance: ${data.distance_miles} mi | Fuel: ${data.total_gallons} gal | ` +
+            `Cost: $${data.total_cost} | Stops: ${data.fuel_stops.length}`;
+
+        routeLayer = L.polyline(data.route, { color: 'blue', weight: 4 }).addTo(map);
+        map.fitBounds(routeLayer.getBounds());
+
+        markerLayer = L.layerGroup().addTo(map);
+        data.fuel_stops.forEach((stop) => {
+            const marker = L.marker([stop.lat, stop.lng]).addTo(markerLayer);
+            marker.bindPopup(
+                `<b>${stop.name}</b><br>${stop.city}, ${stop.state}<br>` +
+                `$${stop.price}/gal at mile ${stop.mile}<br>` +
+                `${stop.gallons} gal — $${stop.cost}`
+            );
+        });
+    });
+</script>
+
+</body>
+</html>
